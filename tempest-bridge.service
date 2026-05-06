@@ -1,0 +1,14 @@
+[Unit]
+Description=Weatherflow Tempest → SmartThings Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/tempest-bridge/bridge.py
+Restart=always
+RestartSec=10
+User=nobody
+
+[Install]
+WantedBy=multi-user.target
