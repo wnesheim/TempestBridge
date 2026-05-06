@@ -1,0 +1,29 @@
+services:
+  tempest-bridge:
+    build: .
+    container_name: tempest-bridge
+    restart: unless-stopped
+    mac_address: 02:42:c0:a8:03:c0
+    networks:
+      dockernet:
+        ipv4_address: 192.168.3.192
+    command:
+      - --port
+      - "35051"
+      - --log-level
+      - INFO
+      - --mqtt-host
+      - 192.168.3.223
+      - --mqtt-port
+      - "1883"
+      - --mqtt-user
+      - "${MQTT_USER}"
+      - --mqtt-password
+      - "${MQTT_PASSWORD}"
+      - --mqtt-topic-prefix
+      - tempest
+      - --ha-discovery
+
+networks:
+  dockernet:
+    external: true
