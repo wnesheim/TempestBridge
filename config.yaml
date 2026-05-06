@@ -1,0 +1,7 @@
+name: Weatherflow Tempest
+packageKey: weatherflow-tempest-udp
+description: Weatherflow Tempest weather station UDP bridge driver
+vendorSupportInformation: Community
+permissions:
+  lan: {}
+  discovery: {}
