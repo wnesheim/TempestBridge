@@ -3,17 +3,17 @@ services:
     build: .
     container_name: tempest-bridge
     restart: unless-stopped
-    mac_address: 02:42:c0:a8:03:c0
+    mac_address: ${CONTAINER_MAC}
     networks:
       dockernet:
-        ipv4_address: 192.168.3.192
+        ipv4_address: ${CONTAINER_IP}
     command:
       - --port
       - "35051"
       - --log-level
       - INFO
       - --mqtt-host
-      - 192.168.3.223
+      - ${MQTT_HOST}
       - --mqtt-port
       - "1883"
       - --mqtt-user
