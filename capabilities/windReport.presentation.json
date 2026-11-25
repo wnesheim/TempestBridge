@@ -1,0 +1,45 @@
+{
+    "dashboard": {
+        "states": [],
+        "actions": []
+    },
+    "detailView": [
+        {
+            "label": "Wind",
+            "displayType": "state",
+            "state": {
+                "label": "{{summary.value}}"
+            }
+        }
+    ],
+    "automation": {
+        "conditions": [
+            {
+                "label": "Wind speed",
+                "displayType": "numberField",
+                "numberField": {
+                    "value": "speed.value",
+                    "valueType": "number",
+                    "unit": "speed.unit",
+                    "range": [
+                        0,
+                        200
+                    ]
+                }
+            },
+            {
+                "label": "Wind direction",
+                "displayType": "numberField",
+                "numberField": {
+                    "value": "direction.value",
+                    "valueType": "integer",
+                    "range": [
+                        0,
+                        360
+                    ]
+                }
+            }
+        ],
+        "actions": []
+    }
+}
