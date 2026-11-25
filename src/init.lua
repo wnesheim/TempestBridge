@@ -27,6 +27,11 @@ local MDNS_SERVICE    = '_tempest._tcp'
 local MDNS_DOMAIN     = 'local'
 local RECONNECT_DELAY = 10
 local DISCOVER_DELAY  = 15
+local MS_TO_KNOTS     = 1.94384
+local LAST_BRIDGE     = 'last_bridge'     -- persisted {ip, port} of last successful connection
+
+-- Custom capability: wind speed (knots), direction (degrees), compass point
+local cap_wind        = capabilities['panelachieve63661.windReport']
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -36,6 +41,13 @@ local function round(v, n)
   if not v then return nil end
   local f = 10 ^ (n or 1)
   return math.floor(v * f + 0.5) / f
+end
+
+local CARDINALS = { 'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+                    'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW' }
+
+local function degrees_to_cardinal(deg)
+  return CARDINALS[(math.floor((deg % 360) / 22.5 + 0.5) % 16) + 1]
 end
 
 -- ---------------------------------------------------------------------------
@@ -100,6 +112,28 @@ local function update_rain(device, rain_mm_per_min)
   log.info(string.format('Rain rate: %.2f mm/min', rain_mm_per_min))
 end
 
+local function update_wind(device, avg_ms, dir_deg)
+  -- panelachieve63661.windReport: speed (kn), direction (0-360 integer), cardinal,
+  -- plus a preformatted summary for the tile (an app state label can only
+  -- show one attribute)
+  if avg_ms == nil then return end
+  local knots = round(avg_ms * MS_TO_KNOTS, 1)
+  local summary = string.format('%.1f kn', knots)
+  device:emit_event(cap_wind.speed({ value = knots, unit = 'kn' }))
+  if dir_deg ~= nil then
+    local deg = math.floor(dir_deg + 0.5) % 360
+    local card = degrees_to_cardinal(deg)
+    device:emit_event(cap_wind.direction({ value = deg }))
+    device:emit_event(cap_wind.cardinal({ value = card }))
+    summary = string.format('%.1f kn from %s (%d°)', knots, card, deg)
+  end
+  -- Guard in case the hub has an older capability definition without 'summary'
+  if cap_wind.summary then
+    device:emit_event(cap_wind.summary({ value = summary }))
+  end
+  log.info('Wind: ' .. summary)
+end
+
 -- ---------------------------------------------------------------------------
 -- Message parsers
 -- obs_st array layout (1-based):
@@ -122,6 +156,7 @@ local function parse_obs_st(device, msg)
   update_pressure(device, o[7])
   update_uv(device, o[11])
   update_illuminance(device, o[10])
+  update_wind(device, o[3], o[5])        -- wind_avg (m/s), wind_dir (deg)
   local interval = o[18] or 1
   update_rain(device, (interval > 0) and ((o[13] or 0) / interval) or 0)
 end
@@ -132,6 +167,21 @@ local PARSERS = {
 -- ---------------------------------------------------------------------------
 -- mDNS discovery
 -- ---------------------------------------------------------------------------
+
+-- "Bridge Address" setting: "192.168.3.192:35051" -> ip, port; nil for auto/blank/invalid
+local function configured_bridge(device)
+  local addr = device.preferences and device.preferences.bridgeaddr
+  if type(addr) ~= 'string' then return nil end
+  addr = addr:match('^%s*(.-)%s*$')
+  if addr == '' or addr:lower() == 'auto' then return nil end
+  local ip, port = addr:match('^([%d%.]+):(%d+)$')
+  port = tonumber(port)
+  if ip and net_utils.validate_ipv4_string(ip) and port and port > 0 and port < 65536 then
+    return ip, port
+  end
+  log.warn('Bridge Address setting "' .. addr .. '" is not IP:port — using mDNS')
+  return nil
+end
 
 local function discover_bridge()
   log.info(string.format('mDNS: searching for %s.%s ...', MDNS_SERVICE, MDNS_DOMAIN))
@@ -145,6 +195,9 @@ local function discover_bridge()
       log.info(string.format('mDNS: found bridge at %s:%d', hi.address, hi.port))
       return hi.address, hi.port
     end
+    local si = found.service_info or {}
+    log.warn(string.format('mDNS: unusable answer: service=%s host=%s address=%s port=%s',
+      tostring(si.name), tostring(hi and hi.name), tostring(hi and hi.address), tostring(hi and hi.port)))
   end
   return nil, 'no IPv4 bridge in mDNS response'
 end
@@ -164,6 +217,8 @@ local function run_connection(driver, device, ip, port)
   end
   log.info('Connected — streaming Tempest data')
   device:online()
+  -- Remember a working address in case mDNS later fails to resolve
+  device:set_field(LAST_BRIDGE, { ip = ip, port = port }, { persist = true })
   tcp:settimeout(120)
 
   while true do
@@ -201,7 +256,20 @@ local function start_driver_loop(driver)
         socket.sleep(DISCOVER_DELAY)
       else
         local device = devices[1]
-        local ip, port_or_err = discover_bridge()
+        local ip, port_or_err = configured_bridge(device)
+        if ip then
+          log.info(string.format('Using configured bridge address %s:%d', ip, port_or_err))
+        else
+          ip, port_or_err = discover_bridge()
+        end
+        if not ip then
+          local last = device:get_field(LAST_BRIDGE)
+          if type(last) == 'table' and last.ip and last.port then
+            log.warn('mDNS failed: ' .. tostring(port_or_err) ..
+                     string.format(' — trying last known bridge %s:%d', last.ip, last.port))
+            ip, port_or_err = last.ip, last.port
+          end
+        end
         if not ip then
           log.warn('mDNS failed: ' .. tostring(port_or_err)
                    .. ' — retry in ' .. DISCOVER_DELAY .. 's')
@@ -229,6 +297,14 @@ end
 
 local function device_added(driver, device)
   log.info('device_added: ' .. device.label)
+end
+
+local function device_info_changed(driver, device, event, args)
+  local old = args and args.old_st_store and args.old_st_store.preferences or {}
+  if old.bridgeaddr ~= device.preferences.bridgeaddr then
+    log.info('Bridge Address changed to "' .. tostring(device.preferences.bridgeaddr) ..
+             '" — used on the next (re)connect')
+  end
 end
 
 local function device_removed(driver, device)
@@ -268,6 +344,7 @@ local tempest_driver = Driver('weatherflow-tempest', {
   lifecycle_handlers = {
     init    = device_init,
     added   = device_added,
+    infoChanged = device_info_changed,
     removed = device_removed,
   },
   capability_handlers = {},

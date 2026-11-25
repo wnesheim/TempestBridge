@@ -20,3 +20,14 @@ components:
         version: 1
       - id: waterSensor
         version: 1
+      - id: panelachieve63661.windReport
+        version: 1
+preferences:
+  - title: "Bridge Address"
+    name: bridgeaddr
+    description: "IP:port of bridge, or auto to use mDNS"
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: "auto"

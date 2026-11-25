@@ -69,6 +69,10 @@ log = logging.getLogger('tempest-bridge')
 TEMPEST_UDP_PORT  = 50222
 MDNS_SERVICE_TYPE = '_tempest._tcp.local.'
 MDNS_SERVICE_NAME = 'SmartThings Tempest Bridge._tempest._tcp.local.'
+# Host name for the SRV target / A record. Without an explicit server name,
+# zeroconf uses the instance name (with spaces), which some resolvers
+# (including the SmartThings hub) fail to resolve to an address.
+MDNS_HOST_NAME    = 'tempest-bridge.local.'
 FORWARD_TYPES     = {'obs_st'}
 
 # Thread-safe set of connected TCP clients
@@ -411,6 +415,7 @@ def advertise_mdns(port: int, mdns_ip: str = None) -> object:
         name       = MDNS_SERVICE_NAME,
         addresses  = [socket.inet_aton(local_ip)],
         port       = port,
+        server     = MDNS_HOST_NAME,
         properties = {'version': '1'},
     )
     zc = Zeroconf()

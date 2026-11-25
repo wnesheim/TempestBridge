@@ -53,6 +53,17 @@ tempest-edge-driver/
 | UV Index | `ultravioletIndex` | — |
 | Illuminance | `illuminanceMeasurement` | lux |
 | Rain | `waterSensor` | wet / dry |
+| Wind | `panelachieve63661.windReport` (custom) | knots, degrees + compass point |
+
+The wind tile shows the ~1-minute average wind from `obs_st`, e.g. *8.4 kn from WSW (250°)*. Gusts and `rapid_wind` messages are not used. Wind speed and direction can be used as routine conditions.
+
+The custom capability must exist before packaging the driver. Its definition and presentation are in `capabilities/`:
+
+```bash
+cd capabilities
+smartthings capabilities:create -i windReport.json
+smartthings capabilities:presentation:create panelachieve63661.windReport --capability-version 1 -i windReport.presentation.json
+```
 
 ### Prerequisites
 
@@ -87,6 +98,12 @@ Tap **+** → **Add device** → **Scan for nearby devices**. The driver will cr
 ```bash
 smartthings edge:drivers:logcat --hub-address <HUB_IP>
 ```
+
+### Bridge Address setting
+
+The device's **Bridge Address** setting (default `auto`) can be set to the bridge's `IP:port`, e.g. `192.168.3.192:35051`. The driver then connects there directly and skips mDNS, which is the most reliable option when the bridge has a fixed IP and port (as in the Docker example below). Set it back to `auto` to use mDNS discovery. A change takes effect on the next reconnect.
+
+If mDNS discovery fails, the driver also tries the last address it successfully connected to.
 
 ### How discovery works
 
